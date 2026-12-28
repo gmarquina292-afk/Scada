@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#061426">
   <title>HERMES | Monitoreo eléctrico</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=21">
   <script src="chart.umd.js"></script>
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.0</small></div>
+      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.1</small></div>
       <nav id="main-nav">
         <button class="nav-item active" data-page="inicio"><span>⌂</span>Inicio</button>
         <button class="nav-item" data-page="historico"><span>▥</span>Histórico</button>
@@ -141,21 +141,40 @@
         <dialog id="modal" aria-labelledby="modal-title"><h3 id="modal-title"></h3><dl id="modal-data"></dl><button class="secondary-button" id="modal-close">Cerrar</button></dialog>
       </section>
       <section class="page" id="page-configuracion">
+        <div class="bind-grid">
         <form class="panel settings-panel" id="connect">
-          <h2 class="scada-title">Enlace con HERMES 2</h2>
+          <div class="bind-head"><span class="bind-tag">01 · OPERADOR</span></div>
+          <h2 class="scada-title">Conectar el panel</h2>
           <label class="field-label" for="api-url">URL del Worker con la base D1</label>
-          <input id="api-url" type="url" required placeholder="https://hermes-scada.tu-cuenta.workers.dev">
+          <input id="api-url" type="url" required readonly value="https://hermes-scada.gmarquina292.workers.dev">
           <label class="field-label" for="key">Clave de operador · CONTROL_KEY</label>
           <input id="key" type="password" autocomplete="off" required minlength="32" maxlength="96">
-          <p class="helper">Usa únicamente tu Worker. La clave se mantiene en memoria hasta cerrar sesión o recargar. La clave del ESP32 se configura en la placa.</p>
+          <p class="helper">Usa tu clave de operador habitual. Se conserva en memoria hasta cerrar sesión o recargar la página.</p>
           <label class="field-label" for="refresh-rate">Intervalo de consulta del panel</label>
           <select id="refresh-rate"><option value="2800">2,8 segundos</option><option value="5000" selected>5 segundos</option><option value="8000">8 segundos</option></select>
           <div class="settings-actions"><button id="save-settings" class="primary-button">Conectar y verificar</button><button type="button" class="secondary-button" id="logout">Cerrar sesión</button></div>
           <p id="settings-result" class="helper" role="status">El ESP32 envía cada 2,8 segundos cuando dispone de enlace.</p>
         </form>
+        <article class="panel bind-card" aria-labelledby="pair-title">
+          <div class="bind-head"><span class="bind-tag">02 · DISPOSITIVO</span><span class="pill warning" id="bind-state">SIN SESIÓN</span></div>
+          <h2 id="pair-title" class="scada-title">Vincular ESP32</h2>
+          <p class="helper">Hazlo una vez desde la computadora que tiene conectado el ESP32 por USB.</p>
+          <ol class="bind-steps">
+            <li>Espera <b>WiFi conectado</b> en el monitor serie. Para cambiar de red, envía <code>WIFI</code>.</li>
+            <li>Genera y copia el comando. Caduca en cinco minutos y se usa una sola vez.</li>
+            <li>Pégalo en el monitor serie a <b>115200 baudios</b> y pulsa Enter. Espera el primer reporte aquí.</li>
+          </ol>
+          <div class="settings-actions"><button type="button" class="primary-button" id="new-pair" disabled>Generar comando</button><button type="button" class="secondary-button" id="copy-pair" hidden>Copiar comando</button></div>
+          <div id="pair-box" hidden>
+            <label class="field-label" for="pair-text">Comando privado · <span id="pair-expiry"></span></label>
+            <input id="pair-text" type="text" spellcheck="false" autocomplete="off" readonly>
+          </div>
+          <p class="helper" id="pair-feedback" role="status">Conecta el panel para empezar.</p>
+        </article>
+        </div>
       </section>
       <section class="page" id="page-acerca">
-        <div class="panel about-panel"><div class="about-mark">ϟ</div><h2>HERMES</h2><p class="about-sub">Sistema de monitoreo eléctrico inteligente</p><div class="about-grid"><div><span>Microcontrolador</span><b>ESP32</b></div><div><span>Medidor</span><b>PZEM-004T</b></div><div><span>Intervalo de lectura</span><b>2.8 segundos</b></div><div><span>Versión de interfaz</span><b>2.0.0</b></div></div><p class="helper">Proyecto de supervisión eléctrica. Los datos reales dependen de la instrumentación, la API y la conexión del dispositivo.</p></div>
+        <div class="panel about-panel"><div class="about-mark">ϟ</div><h2>HERMES</h2><p class="about-sub">Sistema de monitoreo eléctrico inteligente</p><div class="about-grid"><div><span>Microcontrolador</span><b>ESP32</b></div><div><span>Medidor</span><b>PZEM-004T</b></div><div><span>Intervalo de lectura</span><b>2.8 segundos</b></div><div><span>Versión de interfaz</span><b>2.1.0</b></div></div><p class="helper">Proyecto de supervisión eléctrica. Los datos reales dependen de la instrumentación, la API y la conexión del dispositivo.</p></div>
       </section>
 
       <footer>HERMES · Monitoreo eléctrico · <span id="footer-mode">Sin sesión</span></footer>
@@ -163,6 +182,6 @@
   </div>
   <script src="hermes.js?v=2"></script>
   <script src="app.js?v=2"></script>
-  <script src="control.js?v=2"></script>
+  <script src="control.js?v=21"></script>
 </body>
 </html>

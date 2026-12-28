@@ -73,3 +73,22 @@ button:disabled{opacity:.5;cursor:not-allowed}.commands,.modes{display:flex;alig
 #params-msg{max-width:65%;line-height:1.5}.diagram-scroll{max-width:970px;margin:auto}.helper,.metric-foot{font-size:12px}
 @media(max-width:1050px){.params{grid-template-columns:1fr}.device-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:720px){.sidebar nav{position:static}.commands #params-msg{max-width:100%}.modes button{font-size:12px;padding:9px}.top-meta{flex-direction:column;align-items:flex-end}.pill{white-space:nowrap}.scada-bar h2{font-size:17px}.device-head>b{font-size:23px}.params label{display:flex;flex-direction:column;justify-content:space-between}.params input{font-size:16px;min-width:0}.chart-legend{flex-wrap:wrap}.nav-item{flex:none}.commands{gap:14px}}
+
+/* HERMES 2.1 · Configuración de operador y placa */
+.bind-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;max-width:1280px}
+.bind-grid .panel{min-width:0;max-width:none;margin:0;padding:clamp(16px,2vw,28px)}
+.bind-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;margin-bottom:12px;flex-wrap:wrap}
+.bind-tag{color:var(--cyan);font-size:11px;letter-spacing:1.6px;font-weight:700}
+.bind-grid h2{font-size:21px}
+.bind-grid .helper,.bind-steps{font-size:13px;color:#adc5dc;line-height:1.6}
+.bind-grid .settings-actions{flex-wrap:wrap}
+.bind-grid .helper{margin:12px 0 0}
+.bind-steps{padding:0;list-style:none;counter-reset:link;display:grid;gap:14px;margin:22px 0}
+.bind-steps li{position:relative;padding-left:37px;counter-increment:link}
+.bind-steps li:before{content:counter(link);position:absolute;left:0;top:0;display:grid;place-items:center;border:1px solid #176191;border-radius:50%;background:#0b2b47;width:24px;height:24px;font-size:12px;color:#52ceff;font-weight:bold}
+.bind-steps b,.bind-steps code{color:#ebf7ff}
+#pair-text{font:13px monospace;color:#70e9cc}
+#pair-expiry{color:#ffc477}
+#pair-feedback,#settings-result{border-top:1px solid #1c405f;padding-top:12px;margin-top:18px;color:#c5daee}
+.bind-grid [hidden]{display:none!important}
+@media(max-width:1090px){.bind-grid{grid-template-columns:minmax(0,1fr)}}

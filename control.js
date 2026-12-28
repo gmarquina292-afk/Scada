@@ -5,14 +5,80 @@ const modes={stop:'Parado',auto:'Automático',web:'Manual · Panel',pots:'Manual
 const sliders=[$('fan-level'),$('foco-level')];
 const manual=r=>r && ['pots','web'].includes(r.mode);
 const text=(id,value)=>$(id).textContent=value;
-const sessionDefault=location.protocol==='https:'?location.origin:'';
+const sessionDefault='https://hermes-scada.gmarquina292.workers.dev';
 let host='',secret='',session=0,timer,remote=null,received=0,connected=false,busy=false,dirty=false,edit=false,waiting=false;
 let history=[],cursor=0,version=0,loading=false,epoch=0,lastRev=-1;
-const stored='hermes_v2_origin';
-try{localStorage.removeItem('ctl-key');$('api-url').value=localStorage.getItem(stored)||sessionDefault;}catch{$('api-url').value=sessionDefault;}
+$('api-url').value=sessionDefault;
+try{localStorage.removeItem('ctl-key');}catch{}
 const fresh=()=>connected && remote?.rep && remote.age+Date.now()-received<10000 ? remote.rep:null;
 const msg=s=>text('params-msg',s);
 const interval=()=>Number($('refresh-rate').value);
+let expires=0, pairing=false, baseline=null;
+const note=v=>text('pair-feedback',v);
+function hideCommand(){
+  expires=0; $('pair-text').value=''; $('pair-box').hidden=true; $('copy-pair').hidden=true;
+  text('new-pair','Generar comando');
+}
+function pairStatus(){
+  const r=fresh(),available=connected&&remote?.version==='2.1';
+  const recent=!!(available&&remote.rep&&remote.age+Date.now()-received<15000);
+  if(expires&&available&&remote.paired!==baseline){
+    hideCommand();note('Código aceptado. Esperando el primer reporte.');
+  }
+  if(expires){
+    const left=Math.ceil((expires-Date.now())/1000);
+    if(left<=0){hideCommand();note('Comando vencido. Genera otro para continuar.');}
+    else text('pair-expiry',Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' restantes');
+  }
+  $('new-pair').disabled=pairing||!available||recent;
+  $('copy-pair').disabled=!available||!expires;
+  const label=!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!available?'ACTUALIZA WORKER':
+    r?'VINCULADO':expires?'EN ESPERA':remote.paired?'SIN REPORTE':'POR VINCULAR';
+  text('bind-state',label);
+  $('bind-state').className='pill '+(r&&available?'online':'warning');
+  if(!secret)note('Conecta el panel para empezar.');
+  else if(connected&&!available)note('Despliega primero el archivo worker.js de HERMES 2.1 en Cloudflare.');
+  else if(available&&r){
+    hideCommand();
+    note(r.sensor?'ESP32 en línea · '+r.voltaje.toFixed(1)+' V. Ya puedes abrir Inicio o SCADA.':
+      'ESP32 conectado. Revisa la lectura del PZEM.');
+  }else if(available&&!expires&&!pairing&&$('pair-feedback').dataset.error!=='1'){
+    note(recent?'Esperando un nuevo reporte…':remote.paired?'Vínculo guardado. Revisa el WiFi de la placa antes de volver a vincular.':'Listo para generar el comando de la placa.');
+  }
+}
+$('new-pair').onclick=async()=>{
+  if(pairing||!connected||!secret||fresh())return;
+  if(remote?.paired && !confirm('Al usar el nuevo comando, la placa anterior perderá acceso. ¿Continuar?'))return;
+  const id=session;
+  baseline=remote.paired;
+  hideCommand();pairing=true;pairStatus();note('Generando comando…');
+  try{
+    const resp=await request('/api/codigo',{confirmar:true});
+    if(id!==session)return;
+    if(!/^[a-f0-9]{32}$/.test(resp.codigo)||resp.segundos!==300)throw Error('Actualiza el Worker a la versión 2.1.');
+    $('pair-text').value='VINCULAR '+resp.codigo;
+    expires=Date.now()+resp.segundos*1000;
+    $('pair-box').hidden=false;$('copy-pair').hidden=false;
+    text('new-pair','Generar otro');
+    $('pair-feedback').dataset.error='';
+    note('Usa el comando solo en el monitor serie. Otro comando anula el anterior.');
+  }catch(e){
+    if(id===session){$('pair-feedback').dataset.error='1';note(e.message);}
+  }finally{if(id===session){pairing=false;pairStatus();}}
+};
+$('copy-pair').onclick=async()=>{
+  const id=session, value=$('pair-text').value;
+  if(!value||Date.now()>=expires)return;
+  try{
+    await navigator.clipboard.writeText(value);
+    if(id===session&&expires)note('Copiado. Pégalo en el monitor serie y pulsa Enter.');
+  }catch{
+    if(id===session&&expires){$('pair-text').select();note('Comando seleccionado. Copia con Ctrl+C.');}
+  }
+};
+$('pair-text').onclick=()=>$('pair-text').select();
+setInterval(pairStatus,1000);
+
 function populate(cfg){
   for(const k of Object.keys(defaults))$(k).value=cfg[k]/(['fan','light'].includes(k)?1:10);
   dirty=false;
@@ -57,7 +123,7 @@ function draw(){
   $('apply').disabled=locked||r?.mode!=='web';
   $('web-box').hidden=r?.mode!=='web';
   text('mode-banner',!secret?'Abre Configuración e inicia sesión con tu clave de operador.':
-    !r?'Sin reporte reciente. Verifica el Wi-Fi, la URL, API_KEY y el monitor serie.':
+    !r?'Sin reporte reciente. Revisa el WiFi y el vínculo de la placa en Configuración.':
     r.fault?'Bloqueo local. Revisa la placa antes de reiniciar.':!r.sensor?'PZEM sin lectura válida. Salidas en cero. Selecciona el modo tras recuperar la lectura.':
     r.mode==='stop'?'Selecciona un modo. Para probar los umbrales sin carga, deja deshabilitadas las salidas físicas.':
     r.mode==='auto'?'Potenciómetros ignorados. Ante una caída se solicita '+r.cfg.fan+' % y ante una subida '+r.cfg.light+' %.':
@@ -86,8 +152,8 @@ function dashboard(){
   text('api-status',connected?'Conectada':'Sin enlace');
   text('connection-pill',!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!r?'ESP32 AUSENTE':r.sensor?'● EN LÍNEA':'FALLO PZEM');
   $('connection-pill').className='pill '+(d?'online':'warning');
-  text('footer-mode',connected?'HERMES 2 · Cloudflare D1':'Sin enlace');
-  draw();
+  text('footer-mode',connected?'HERMES 2.1 · Cloudflare D1':'Sin enlace');
+  draw();pairStatus();
 }
 function resetHistory(){
   version++;history=[];cursor=0;loading=false;refreshCharts([]);text('hist-count','Sin lecturas');
@@ -168,6 +234,7 @@ async function send(mode,kind){
   finally{if(id===session){busy=false;draw();}}
 }
 function closeSession(){
+  hideCommand();pairing=false;baseline=null;$('pair-feedback').dataset.error='';
   session++;epoch++;secret='';remote=null;connected=busy=edit=dirty=waiting=false;lastRev=-1;
   clearTimeout(timer);$('key').value='';populate(defaults);resetHistory();window.hermes.clear();dashboard();
   $('notice').hidden=false;text('notice','Abre Configuración para iniciar sesión.');
@@ -177,9 +244,9 @@ $('connect').onsubmit=e=>{
   e.preventDefault();
   try{
     const url=new URL($('api-url').value.trim()),pass=$('key').value.trim();
-    if(url.protocol!=='https:'||url.pathname!=='/'||url.username||url.password||url.search||url.hash||pass.length<32)throw Error('Revisa la dirección HTTPS sin ruta y la clave.');
+    if(url.origin!==sessionDefault||url.protocol!=='https:'||url.pathname!=='/'||url.username||url.password||url.search||url.hash||pass.length<32)throw Error('Revisa la dirección HTTPS sin ruta y la clave.');
     closeSession();secret=pass;host=url.origin;
-    try{localStorage.setItem(stored,host);}catch{}
+
     text('settings-result','Verificando enlace…');poll();
   }catch(e){text('settings-result',e.message);}
 };
