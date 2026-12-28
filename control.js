@@ -13,72 +13,154 @@ try{localStorage.removeItem('ctl-key');}catch{}
 const fresh=()=>connected && remote?.rep && remote.age+Date.now()-received<10000 ? remote.rep:null;
 const msg=s=>text('params-msg',s);
 const interval=()=>Number($('refresh-rate').value);
-let expires=0, pairing=false, baseline=null;
-const note=v=>text('pair-feedback',v);
-function hideCommand(){
-  expires=0; $('pair-text').value=''; $('pair-box').hidden=true; $('copy-pair').hidden=true;
-  text('new-pair','Generar comando');
+// Vinculación directa desde GitHub Pages. El acceso USB es temporal y requiere
+// que el operador seleccione el puerto. No se guarda ni se presenta el código.
+const usbDisponible=!!(window.isSecureContext && navigator.serial?.requestPort);
+let tareaUSB=null, fallo=false;
+function mensajeUSB(m,err=false){
+  fallo=err;
+  text('pair-feedback',m);
+  $('pair-feedback').style.color=err?'#ffbc70':'';
 }
-function pairStatus(){
-  const r=fresh(),available=connected&&remote?.version==='2.1';
-  const recent=!!(available&&remote.rep&&remote.age+Date.now()-received<15000);
-  if(expires&&available&&remote.paired!==baseline){
-    hideCommand();note('Código aceptado. Esperando el primer reporte.');
-  }
-  if(expires){
-    const left=Math.ceil((expires-Date.now())/1000);
-    if(left<=0){hideCommand();note('Comando vencido. Genera otro para continuar.');}
-    else text('pair-expiry',Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' restantes');
-  }
-  $('new-pair').disabled=pairing||!available||recent;
-  $('copy-pair').disabled=!available||!expires;
-  const label=!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!available?'ACTUALIZA WORKER':
-    r?'VINCULADO':expires?'EN ESPERA':remote.paired?'SIN REPORTE':'POR VINCULAR';
+function estadoUSB(){
+  const activo=fresh(), v21=connected&&remote?.version==='2.1';
+  const reciente=remote?.rep&&remote.age+Date.now()-received<15000;
+  const listo=v21&&usbDisponible&&!reciente&&!tareaUSB;
+  $('new-pair').disabled=!listo;
+  $('cancel-usb').hidden=!tareaUSB;
+  $('new-pair').hidden=!!activo&&v21;
+  $('new-pair').textContent=tareaUSB?'Conectando…':'Vincular por USB';
+  $('usb-help').hidden=!!activo&&v21;
+  $('usb-live').hidden=!activo||!v21;
+  const label=!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!v21?'REVISAR WORKER':
+    activo?'VINCULADO':tareaUSB?'EN PROCESO':remote.paired?'SIN REPORTE':'SIN VINCULAR';
   text('bind-state',label);
-  $('bind-state').className='pill '+(r&&available?'online':'warning');
-  if(!secret)note('Conecta el panel para empezar.');
-  else if(connected&&!available)note('Despliega primero el archivo worker.js de HERMES 2.1 en Cloudflare.');
-  else if(available&&r){
-    hideCommand();
-    note(r.sensor?'ESP32 en línea · '+r.voltaje.toFixed(1)+' V. Ya puedes abrir Inicio o SCADA.':
-      'ESP32 conectado. Revisa la lectura del PZEM.');
-  }else if(available&&!expires&&!pairing&&$('pair-feedback').dataset.error!=='1'){
-    note(recent?'Esperando un nuevo reporte…':remote.paired?'Vínculo guardado. Revisa el WiFi de la placa antes de volver a vincular.':'Listo para generar el comando de la placa.');
+  $('bind-state').className='pill '+(activo&&v21?'online':'warning');
+  if(activo&&v21){
+    text('usb-voltage',activo.sensor?activo.voltaje.toFixed(1)+' V':'Sin lectura');
+    mensajeUSB(activo.sensor?'El ESP32 transmite por WiFi. Puedes cerrar el navegador y retirar el USB si la placa tiene alimentación independiente.':'Enlace confirmado. Revisa el PZEM antes de operar.');
+    return;
+  }
+  if(!secret)mensajeUSB('Inicia sesión como operador para conectar el equipo.');
+  else if(!connected&&!tareaUSB)mensajeUSB('Esperando al servidor HERMES…');
+  else if(connected&&!v21)mensajeUSB('El servidor debe ejecutar HERMES 2.1.',true);
+  else if(!usbDisponible)mensajeUSB('Para el primer enlace, abre HERMES en Chrome o Edge en la computadora conectada por USB.',true);
+  else if(!tareaUSB&&!fallo)mensajeUSB(reciente?'Esperando un reporte reciente…':remote?.paired?
+    'Vínculo guardado. Revisa la alimentación, el WiFi y el acceso a Internet. Si es la misma placa, espera que se reconecte.':
+    'Todo listo. Selecciona el puerto del ESP32 para comenzar.');
+}
+function cancelarUSB(){
+  const t=tareaUSB;
+  if(!t)return;
+  t.abortada=true;
+  if(t.reader)t.reader.cancel().catch(()=>{});
+}
+function cerrarUSB(){
+  cancelarUSB();tareaUSB=null;fallo=false;
+}
+window.addEventListener('pagehide',cancelarUSB);
+function comprobar(t){
+  if(t.abortada||tareaUSB!==t||!secret||t.sesion!==session)throw Error('Conexión USB cancelada.');
+}
+async function leerUSB(t){
+  const reader=t.puerto.readable.getReader();
+  t.reader=reader;
+  const decoder=new TextDecoder();
+  let bloque='', permitido=false, reposo=false;
+  const reloj=setTimeout(()=>{t.limite=true;reader.cancel().catch(()=>{});},50000);
+  try{
+    while(true){
+      comprobar(t);
+      if(fresh())return false;
+      const {done,value}=await reader.read();
+      comprobar(t);
+      if(done)break;
+      bloque=(bloque+decoder.decode(value,{stream:true})).slice(-4096);
+      const lines=bloque.split(/\r?\n/);
+      bloque=lines.pop();
+      for(const line of lines){
+        const l=line.trim();
+        if(l.includes('Portal HERMES-Setup disponible'))throw Error('La placa abrió HERMES-Setup. Conéctate desde tu celular y guarda tu red en 192.168.4.1. Luego vuelve a pulsar Vincular por USB.');
+        if(l.startsWith('WiFi motivo '))mensajeUSB('La placa intenta conectarse al WiFi. Si aparece HERMES-Setup, configura tu red de 2,4 GHz desde el celular.');
+        if(l.startsWith('WiFi conectado. IP obtenida')||l.startsWith('WiFi configurado. IP obtenida'))mensajeUSB('WiFi conectado. Esperando que la placa contacte con el servidor…');
+        if(l.startsWith('Sincronizando hora'))mensajeUSB('El ESP32 está sincronizando su reloj. Si se demora, comprueba Internet y NTP.');
+        if(l.startsWith('HTTP 201 / Medicion guardada')||l.startsWith('HTTP 200 / En linea'))return false;
+        if(l.startsWith('WiFi conectado. Pendiente el comando de HERMES 2.1.')||
+           l.startsWith('WiFi conectado. Falta vincular. En HERMES > Configuracion'))permitido=true;
+        if(/^V=\S+ modo=(auto|web|pots) /.test(l))throw Error('La placa está en funcionamiento. Detén las salidas antes de vincular.');
+        if(/^V=\S+ modo=stop consigna=0\/0 pines=0\/0 ZC=[01] enlace=0$/.test(l))reposo=true;
+      }
+      if(permitido&&reposo)return true;
+    }
+    if(t.limite)throw Error('No se detectó HERMES 2.1 listo para vincular. Comprueba el puerto, el WiFi y la conexión a Internet de la placa.');
+    throw Error('Se cerró el puerto. Comprueba el cable USB.');
+  }finally{
+    clearTimeout(reloj);
+    reader.releaseLock();t.reader=null;
   }
 }
-$('new-pair').onclick=async()=>{
-  if(pairing||!connected||!secret||fresh())return;
-  if(remote?.paired && !confirm('Al usar el nuevo comando, la placa anterior perderá acceso. ¿Continuar?'))return;
-  const id=session;
-  baseline=remote.paired;
-  hideCommand();pairing=true;pairStatus();note('Generando comando…');
-  try{
-    const resp=await request('/api/codigo',{confirmar:true});
-    if(id!==session)return;
-    if(!/^[a-f0-9]{32}$/.test(resp.codigo)||resp.segundos!==300)throw Error('Actualiza el Worker a la versión 2.1.');
-    $('pair-text').value='VINCULAR '+resp.codigo;
-    expires=Date.now()+resp.segundos*1000;
-    $('pair-box').hidden=false;$('copy-pair').hidden=false;
-    text('new-pair','Generar otro');
-    $('pair-feedback').dataset.error='';
-    note('Usa el comando solo en el monitor serie. Otro comando anula el anterior.');
-  }catch(e){
-    if(id===session){$('pair-feedback').dataset.error='1';note(e.message);}
-  }finally{if(id===session){pairing=false;pairStatus();}}
-};
-$('copy-pair').onclick=async()=>{
-  const id=session, value=$('pair-text').value;
-  if(!value||Date.now()>=expires)return;
-  try{
-    await navigator.clipboard.writeText(value);
-    if(id===session&&expires)note('Copiado. Pégalo en el monitor serie y pulsa Enter.');
-  }catch{
-    if(id===session&&expires){$('pair-text').select();note('Comando seleccionado. Copia con Ctrl+C.');}
+async function soltar(t){
+  if(t.abierto){
+    t.abierto=false;
+    try{await t.puerto.close();}catch{}
   }
-};
-$('pair-text').onclick=()=>$('pair-text').select();
-setInterval(pairStatus,1000);
-
+}
+async function conectarUSB(){
+  if(tareaUSB||!connected||!usbDisponible||!secret||fresh()||remote?.version!=='2.1')return;
+  if(remote.paired&&!confirm('Hay una placa vinculada sin datos recientes. Si conectas otra, la anterior perderá el acceso. ¿Continuar?'))return;
+  const t={sesion:session,abortada:false,abierto:false};
+  tareaUSB=t;estadoUSB();
+  try{
+    mensajeUSB('Selecciona el puerto del ESP32 en la ventana del navegador.');
+    t.puerto=await navigator.serial.requestPort();
+    comprobar(t);
+    await t.puerto.open({baudRate:115200});
+    t.abierto=true;comprobar(t);
+    mensajeUSB('Puerto abierto. Comprobando que la placa tenga WiFi y esté en reposo…');
+    const falta=await leerUSB(t);
+    comprobar(t);
+    if(falta&&!fresh()){
+      mensajeUSB('Placa detectada. Autorizando la conexión…');
+      const resp=await request('/api/codigo',{confirmar:true});
+      comprobar(t);
+      if(!/^[a-f0-9]{32}$/.test(resp.codigo)||resp.segundos!==300)throw Error('El Worker no devolvió una autorización válida.');
+      if(!fresh()){
+        const w=t.puerto.writable.getWriter();
+        try{
+          await w.write(new TextEncoder().encode('VINCULAR '+resp.codigo+'\n'));
+        }finally{w.releaseLock();}
+      }
+    }
+    comprobar(t);
+    mensajeUSB('Verificando la llegada de datos por WiFi…');
+    // Mantener el puerto abierto hasta que el Worker confirme el reporte.
+    // Así no se reinicia una placa con DTR justo después de enviar.
+    for(let n=0;n<12;n++){
+      comprobar(t);
+      if(fresh())break;
+      await new Promise(resolve=>setTimeout(resolve,1400));
+      comprobar(t);
+      if(!fresh()&&!document.hidden)await poll();
+    }
+    comprobar(t);
+    if(!fresh())throw Error('Sin reporte confirmado. Comprueba Internet en la placa y espera unos segundos antes de reintentar.');
+    mensajeUSB('Vínculo confirmado por HERMES.');
+  }catch(e){
+    if(tareaUSB===t&&session===t.sesion){
+      const msg=t.abortada||e.name==='NotFoundError'?'Selección cancelada. Puedes volver a intentar.':
+        e.name==='NetworkError'||e.name==='InvalidStateError'?'Puerto no disponible. Cierra Arduino IDE y cualquier otra aplicación que use el puerto USB.':
+        e.name==='SecurityError'?'El navegador denegó el acceso USB. Revisa los permisos del sitio.':
+        e.name==='TypeError'?'Revisa el cable USB y el acceso a Internet del panel.':e.message;
+      mensajeUSB(msg,true);
+    }
+  }finally{
+    await soltar(t);
+    if(tareaUSB===t){tareaUSB=null;estadoUSB();}
+  }
+}
+$('new-pair').onclick=conectarUSB;
+$('cancel-usb').onclick=cancelarUSB;
+setInterval(estadoUSB,1000);
 function populate(cfg){
   for(const k of Object.keys(defaults))$(k).value=cfg[k]/(['fan','light'].includes(k)?1:10);
   dirty=false;
@@ -152,8 +234,8 @@ function dashboard(){
   text('api-status',connected?'Conectada':'Sin enlace');
   text('connection-pill',!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!r?'ESP32 AUSENTE':r.sensor?'● EN LÍNEA':'FALLO PZEM');
   $('connection-pill').className='pill '+(d?'online':'warning');
-  text('footer-mode',connected?'HERMES 2.1 · Cloudflare D1':'Sin enlace');
-  draw();pairStatus();
+  text('footer-mode',connected?'HERMES 2.2 · Cloudflare D1':'Sin enlace');
+  draw();estadoUSB();
 }
 function resetHistory(){
   version++;history=[];cursor=0;loading=false;refreshCharts([]);text('hist-count','Sin lecturas');
@@ -234,7 +316,7 @@ async function send(mode,kind){
   finally{if(id===session){busy=false;draw();}}
 }
 function closeSession(){
-  hideCommand();pairing=false;baseline=null;$('pair-feedback').dataset.error='';
+  cerrarUSB();
   session++;epoch++;secret='';remote=null;connected=busy=edit=dirty=waiting=false;lastRev=-1;
   clearTimeout(timer);$('key').value='';populate(defaults);resetHistory();window.hermes.clear();dashboard();
   $('notice').hidden=false;text('notice','Abre Configuración para iniciar sesión.');
