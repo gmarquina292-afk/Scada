@@ -11,7 +11,7 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.1</small></div>
+      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.2</small></div>
       <nav id="main-nav">
         <button class="nav-item active" data-page="inicio"><span>⌂</span>Inicio</button>
         <button class="nav-item" data-page="historico"><span>▥</span>Histórico</button>
@@ -157,24 +157,31 @@
         </form>
         <article class="panel bind-card" aria-labelledby="pair-title">
           <div class="bind-head"><span class="bind-tag">02 · DISPOSITIVO</span><span class="pill warning" id="bind-state">SIN SESIÓN</span></div>
-          <h2 id="pair-title" class="scada-title">Vincular ESP32</h2>
-          <p class="helper">Hazlo una vez desde la computadora que tiene conectado el ESP32 por USB.</p>
-          <ol class="bind-steps">
-            <li>Espera <b>WiFi conectado</b> en el monitor serie. Para cambiar de red, envía <code>WIFI</code>.</li>
-            <li>Genera y copia el comando. Caduca en cinco minutos y se usa una sola vez.</li>
-            <li>Pégalo en el monitor serie a <b>115200 baudios</b> y pulsa Enter. Espera el primer reporte aquí.</li>
-          </ol>
-          <div class="settings-actions"><button type="button" class="primary-button" id="new-pair" disabled>Generar comando</button><button type="button" class="secondary-button" id="copy-pair" hidden>Copiar comando</button></div>
-          <div id="pair-box" hidden>
-            <label class="field-label" for="pair-text">Comando privado · <span id="pair-expiry"></span></label>
-            <input id="pair-text" type="text" spellcheck="false" autocomplete="off" readonly>
+          <h2 id="pair-title" class="scada-title">Conexión directa del ESP32</h2>
+          <div id="usb-help">
+            <p class="helper">Autoriza la placa una sola vez. Después se conectará por WiFi al encenderse.</p>
+            <ol class="bind-steps">
+              <li>Conecta la placa por <b>USB</b> a esta computadora y cierra Arduino IDE.</li>
+              <li>Pulsa <b>Vincular por USB</b> y selecciona el puerto de tu ESP32 en el navegador.</li>
+              <li>Espera a que aparezca <b>Vinculado</b>. El panel enviará la autorización automáticamente.</li>
+            </ol>
           </div>
-          <p class="helper" id="pair-feedback" role="status">Conecta el panel para empezar.</p>
+          <div id="usb-live" hidden>
+            <div class="metric-card" style="margin-top:20px">
+              <div class="metric-head"><span>Última lectura del ESP32</span><b class="green">●</b></div>
+              <strong id="usb-voltage">—</strong><span class="metric-foot">Voltaje RMS · WiFi</span>
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button type="button" class="primary-button" id="new-pair" disabled>Vincular por USB</button>
+            <button type="button" class="secondary-button" id="cancel-usb" hidden>Cancelar</button>
+          </div>
+          <p class="helper" id="pair-feedback" role="status">Inicia sesión para continuar.</p>
         </article>
         </div>
       </section>
       <section class="page" id="page-acerca">
-        <div class="panel about-panel"><div class="about-mark">ϟ</div><h2>HERMES</h2><p class="about-sub">Sistema de monitoreo eléctrico inteligente</p><div class="about-grid"><div><span>Microcontrolador</span><b>ESP32</b></div><div><span>Medidor</span><b>PZEM-004T</b></div><div><span>Intervalo de lectura</span><b>2.8 segundos</b></div><div><span>Versión de interfaz</span><b>2.1.0</b></div></div><p class="helper">Proyecto de supervisión eléctrica. Los datos reales dependen de la instrumentación, la API y la conexión del dispositivo.</p></div>
+        <div class="panel about-panel"><div class="about-mark">ϟ</div><h2>HERMES</h2><p class="about-sub">Sistema de monitoreo eléctrico inteligente</p><div class="about-grid"><div><span>Microcontrolador</span><b>ESP32</b></div><div><span>Medidor</span><b>PZEM-004T</b></div><div><span>Intervalo de lectura</span><b>2.8 segundos</b></div><div><span>Versión de interfaz</span><b>2.2.0</b></div></div><p class="helper">Proyecto de supervisión eléctrica. Los datos reales dependen de la instrumentación, la API y la conexión del dispositivo.</p></div>
       </section>
 
       <footer>HERMES · Monitoreo eléctrico · <span id="footer-mode">Sin sesión</span></footer>
@@ -182,6 +189,6 @@
   </div>
   <script src="hermes.js?v=2"></script>
   <script src="app.js?v=2"></script>
-  <script src="control.js?v=21"></script>
+  <script src="control.js?v=22usb"></script>
 </body>
 </html>
