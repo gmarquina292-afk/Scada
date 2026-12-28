@@ -66,8 +66,8 @@ async function leerUSB(t){
   const reader=t.puerto.readable.getReader();
   t.reader=reader;
   const decoder=new TextDecoder();
-  let bloque='', permitido=false, reposo=false;
-  const reloj=setTimeout(()=>{t.limite=true;reader.cancel().catch(()=>{});},50000);
+  let bloque='', permitido=false, reposo=false, ultimo='Sin mensajes del ESP32';
+  const reloj=setTimeout(()=>{t.limite=true;reader.cancel().catch(()=>{});},120000);
   try{
     while(true){
       comprobar(t);
@@ -80,7 +80,10 @@ async function leerUSB(t){
       bloque=lines.pop();
       for(const line of lines){
         const l=line.trim();
+        if(l)ultimo=l;
         if(l.includes('Portal HERMES-Setup disponible'))throw Error('La placa abrió HERMES-Setup. Conéctate desde tu celular y guarda tu red en 192.168.4.1. Luego vuelve a pulsar Vincular por USB.');
+        if(l.startsWith('WiFi motivo ')){permitido=false;reposo=false;}
+        if(l.startsWith('Fallo de red o TLS:')||/^HTTP [45]\d\d:/.test(l))mensajeUSB(l,true);
         if(l.startsWith('WiFi motivo '))mensajeUSB('La placa intenta conectarse al WiFi. Si aparece HERMES-Setup, configura tu red de 2,4 GHz desde el celular.');
         if(l.startsWith('WiFi conectado. IP obtenida')||l.startsWith('WiFi configurado. IP obtenida'))mensajeUSB('WiFi conectado. Esperando que la placa contacte con el servidor…');
         if(l.startsWith('Sincronizando hora'))mensajeUSB('El ESP32 está sincronizando su reloj. Si se demora, comprueba Internet y NTP.');
@@ -92,7 +95,7 @@ async function leerUSB(t){
       }
       if(permitido&&reposo)return true;
     }
-    if(t.limite)throw Error('No se detectó HERMES 2.1 listo para vincular. Comprueba el puerto, el WiFi y la conexión a Internet de la placa.');
+    if(t.limite)throw Error('Tiempo agotado (120 s). '+(permitido?'Autorización pendiente: falta confirmar reposo. ':reposo?'Placa en reposo: falta respuesta de autorización del Worker. ':'Falta detectar la placa. ')+'Último mensaje: '+ultimo);
     throw Error('Se cerró el puerto. Comprueba el cable USB.');
   }finally{
     clearTimeout(reloj);
@@ -135,7 +138,7 @@ async function conectarUSB(){
     mensajeUSB('Verificando la llegada de datos por WiFi…');
     // Mantener el puerto abierto hasta que el Worker confirme el reporte.
     // Así no se reinicia una placa con DTR justo después de enviar.
-    for(let n=0;n<12;n++){
+    for(let n=0;n<45;n++){
       comprobar(t);
       if(fresh())break;
       await new Promise(resolve=>setTimeout(resolve,1400));
