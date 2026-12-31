@@ -1,17 +1,28 @@
 // Las órdenes y los informes son independientes. El navegador nunca decide la histéresis.
 (()=>{
-const defaults={low:1080,returnFan:1100,returnLight:1100,high:1270,fan:60,light:50};
-const modes={stop:'Parado',auto:'Automático',web:'Manual · Panel',pots:'Manual · Potenciómetros'};
+const defaults={low:1080,returnFan:1100,returnLight:1100,high:1270,fan:65,light:50};
+const modes={stop:'Parado',auto:'Automático',web:'Manual · Panel',pots:'Manual Placa'};
 const sliders=[$('fan-level'),$('foco-level')];
 const manual=r=>r && ['pots','web'].includes(r.mode);
 const text=(id,value)=>$(id).textContent=value;
 const sessionDefault='https://hermes-scada.gmarquina292.workers.dev';
 let host='',secret='',session=0,timer,remote=null,received=0,connected=false,busy=false,dirty=false,edit=false,waiting=false;
+let next='auto';
 let history=[],cursor=0,version=0,loading=false,epoch=0,lastRev=-1;
 $('api-url').value=sessionDefault;
 try{localStorage.removeItem('ctl-key');}catch{}
 const fresh=()=>connected && remote?.rep && remote.age+Date.now()-received<10000 ? remote.rep:null;
 const msg=s=>text('params-msg',s);
+const warn=s=>{text('limits-alert',s);$('limits-alert').hidden=!s;};
+// 8 · Avisos según los umbrales guardados en la placa.
+function alarms(r){
+  const v=r?.sensor?r.voltaje:null;
+  const pico=v!==null&&v>r.cfg.high/10, caida=v!==null&&v<=r.cfg.low/10;
+  $('alarms').hidden=!(pico||caida);
+  if($('alarms').hidden){$('alarms').innerHTML='';return;}
+  const html=`<strong>¡${pico?'Pico':'Caída'} de voltaje detectad${pico?'o':'a'}!</strong><p>Medido: ${v.toFixed(1)} V · Umbral ${pico?'máximo':'mínimo'}: ${((pico?r.cfg.high:r.cfg.low)/10).toFixed(1)} V</p><div class="inner-box">Es necesario ajustar ${pico?'el foco al '+r.cfg.light:'la velocidad al '+r.cfg.fan} %</div>`;
+  if($('alarms').innerHTML!==html)$('alarms').innerHTML=html;
+}
 const interval=()=>Number($('refresh-rate').value);
 // Vinculación directa desde GitHub Pages. El acceso USB es temporal y requiere
 // que el operador seleccione el puerto. No se guarda ni se presenta el código.
@@ -171,8 +182,11 @@ function populate(cfg){
 function config(){
   const cfg={};
   for(const k of Object.keys(defaults))cfg[k]=Math.round($(k).valueAsNumber*(['fan','light'].includes(k)?1:10));
-  if(!$('limits').reportValidity()||!(cfg.low<cfg.returnFan && cfg.returnFan<=cfg.returnLight && cfg.returnLight<cfg.high))
-    throw Error('Se requiere encendido bajo < retorno del ventilador ≤ retorno del foco < encendido alto.');
+  if(!$('limits').reportValidity())throw Error('Revisa los campos marcados.');
+  const bad=!(cfg.low<cfg.returnFan)?'«Apaga» del ventilador debe ser mayor que su «Enciende».':
+    !(cfg.returnFan<=cfg.returnLight)?'«Apaga» del foco no puede ser menor que «Apaga» del ventilador.':
+    !(cfg.returnLight<cfg.high)?'«Enciende» del foco debe ser mayor que su «Apaga».':'';
+  if(bad)throw Error(bad);
   return cfg;
 }
 async function request(path,data){
@@ -190,7 +204,10 @@ function draw(){
   const r=fresh(), c=remote?.cmd, same=!!(r&&c&&c.boot===r.boot);
   waiting=!!(same && r.rev<c.rev && (c.mode==='stop'||remote.elapsed+Date.now()-received<15000));
   const locked=!r||!r.sensor||r.fault||waiting||busy;
-  text('actual',r?modes[r.mode]:'Sin enlace');
+  const view=r&&r.mode!=='stop'?r.mode:next;
+  const running=!!remote?.rep&&remote.rep.mode!=='stop';
+  $('diagram').dataset.view=view;
+  text('actual',!r?'Sin enlace':r.mode==='stop'?'Salidas apagadas · '+modes[next]:modes[r.mode]);
   text('clock',shortStamp(Date.now()));
   text('scada-v',r?.sensor?r.voltaje.toFixed(2)+' V':'—');
   text('scada-event',!r?'Sin informe':r.fault?'Bloqueo local':!r.sensor?'Error de PZEM':r.mode==='stop'?'En reposo':
@@ -200,11 +217,20 @@ function draw(){
     same&&r.rev<c.rev?'Orden vencida':same&&r.rev===c.rev&&c.mode!==r.mode?'Modo anterior finalizado o rechazado':
     'ESP32 · revisión '+r.rev+' confirmada');
   document.querySelectorAll('[data-mode]').forEach(b=>{
-    b.disabled=locked; b.classList.toggle('selected',r?.mode===b.dataset.mode);
-    b.setAttribute('aria-pressed',String(r?.mode===b.dataset.mode));
+    b.disabled=locked; b.classList.toggle('selected',view===b.dataset.mode);
+    b.setAttribute('aria-pressed',String(view===b.dataset.mode));
   });
-  $('stop').disabled=!remote?.rep || !secret || busy;
-  $('save').disabled=locked;
+  text('stop',running?'■ Parar salidas':'▶ Encender salidas');
+  $('stop').classList.toggle('power-on',!running);
+  if($('ota-stop'))$('ota-stop').disabled=!secret||busy||waiting||!fresh()||!!remote?.rep?.fault;
+  $('stop').disabled=running?!secret||busy:locked;
+  const placa=view==='pots';
+  if(placa&&dirty&&r){populate(r.cfg);msg('Cambios no guardados descartados.');}
+  $('limits').querySelectorAll('input,#reset').forEach(e=>e.disabled=placa);
+  $('save').disabled=locked||placa;
+  $('placa-info').hidden=!placa;
+  text('placa-info','Ajustado por el operador · Ventilador '+(r?r.potFan+' %':'—')+' · Foco '+(r?r.potLight+' %':'—'));
+  alarms(r);
   $('apply').disabled=locked||r?.mode!=='web';
   $('web-box').hidden=r?.mode!=='web';
   text('mode-banner',!secret?'Abre Configuración e inicia sesión con tu clave de operador.':
@@ -213,7 +239,7 @@ function draw(){
     r.mode==='stop'?'Selecciona un modo. Para probar los umbrales sin carga, deja deshabilitadas las salidas físicas.':
     r.mode==='auto'?'Potenciómetros ignorados. Ante una caída se solicita '+r.cfg.fan+' % y ante una subida '+r.cfg.light+' %.':
     (r.mode==='pots'?'Lleva cada mando a cero y después gíralo.':'Ajusta los deslizadores y pulsa Enviar niveles.')+
-    ' Al pasar a Auto se copia el ventilador, incluso al 0 %. Prueba restante ≈ '+r.seconds+' s.');
+    ' Prueba restante ≈ '+r.seconds+' s.');
   for(const [id,k,i] of [['fan','fan',0],['foco','light',1]]){
     const s=sliders[i],p=r?.[k],pin=r?.[k+'Pin'],pot=i?r?.potLight:r?.potFan,ready=i?r?.readyLight:r?.readyFan;
     s.disabled=locked||r?.mode!=='web';
@@ -237,36 +263,85 @@ function dashboard(){
   text('api-status',connected?'Conectada':'Sin enlace');
   text('connection-pill',!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!r?'ESP32 AUSENTE':r.sensor?'● EN LÍNEA':'FALLO PZEM');
   $('connection-pill').className='pill '+(d?'online':'warning');
-  text('footer-mode',connected?'HERMES 2.2 · Cloudflare D1':'Sin enlace');
+  text('footer-mode',connected?'HERMES 2.3 · Cloudflare D1':'Sin enlace');
   draw();estadoUSB();
 }
+const MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const SPAN={'5m':5,'10m':10,'30m':30,'1h':60,'24h':1440};
+const cal={y:null,m:null,d:null};
+let live=[],liveSeeded=false;
 function resetHistory(){
-  version++;history=[];cursor=0;loading=false;refreshCharts([]);text('hist-count','Sin lecturas');
+  version++;history=[];cursor=0;loading=false;refreshChart(state.history,[],true);text('hist-count','Sin lecturas');
 }
+function drawCal(){
+  const now=new Date(), {y,m,d}=cal;
+  document.querySelectorAll('[data-year]').forEach(b=>b.classList.toggle('selected',+b.dataset.year===y));
+  $('cal-months').hidden=y===null;
+  $('cal-months').innerHTML=y===null?'':MESES.map((n,i)=>`<button data-month="${i}" class="${i===m?'selected':''}" ${new Date(y,i,1)>now?'disabled':''}>${n}</button>`).join('');
+  $('cal-days').hidden=m===null;
+  if(m!==null){
+    const first=(new Date(y,m,1).getDay()+6)%7, total=new Date(y,m+1,0).getDate();
+    $('cal-days').innerHTML=['Lu','Ma','Mi','Ju','Vi','Sá','Do'].map(n=>`<span>${n}</span>`).join('')+'<i></i>'.repeat(first)+
+      Array.from({length:total},(_,i)=>`<button data-day="${i+1}" class="${i+1===d?'selected':''}" ${new Date(y,m,i+1)>now?'disabled':''}>${i+1}</button>`).join('');
+  }
+  $('cal-ranges').hidden=d===null;
+  document.querySelectorAll('[data-range]').forEach(b=>b.classList.toggle('selected',b.dataset.range===state.range));
+  text('cal-msg',y===null?'Selecciona un año.':new Date(y,0,1)>now?'Ese año aún no comienza: no hay mediciones.':
+    m===null?'Selecciona un mes.':d===null?'Selecciona un día.':`${d} de ${MESES[m].toLowerCase()} de ${y}: se muestra el último tramo registrado del día.`);
+}
+$('cal').onclick=e=>{
+  const b=e.target.closest('button');if(!b||b.disabled)return;
+  const k=b.dataset;
+  if(k.year){cal.y=+k.year;cal.m=cal.d=null;}
+  else if(k.month){cal.m=+k.month;cal.d=null;}
+  else if(k.day){cal.d=+k.day;state.range='10m';}
+  else state.range=k.range;
+  resetHistory();drawCal();updateHistory();
+};
+async function readRows(from,to,stopAt){
+  const all=[];
+  for(let page=0;page<24 && to>=from;page++){
+    const qs=new URLSearchParams({desde:new Date(from).toISOString(),hasta:new Date(to).toISOString()});
+    const rows=(await request('/api/mediciones?'+qs)).mediciones;
+    all.push(...rows);
+    if(rows.length<4000||(stopAt&&stopAt(all)))break;
+    to=Date.parse(rows.at(-1).fecha_hora)-1;
+  }
+  return all.filter(r=>Number.isFinite(r.voltaje)&&Number.isFinite(r.corriente));
+}
+// Histórico: día elegido en el calendario. La ventana termina en el último registro de ese día.
 async function updateHistory(){
-  if(!connected||loading||!remote?.seen)return;
-  const v=version, end=remote.seen, span=({'5m':5,'10m':10,'30m':30,'1h':60,'24h':1440})[state.range]*60000;
-  const start=end-span;
-  if(cursor===end)return;
-  loading=true;
+  if(!connected||loading||cal.d===null)return;
+  const dayStart=new Date(cal.y,cal.m,cal.d).getTime(), dayEnd=new Date(cal.y,cal.m,cal.d+1).getTime()-1;
+  const span=SPAN[state.range]*60000, end=Math.min(dayEnd,Math.max(Date.now(),remote?.seen||0));
+  if(cursor>=end)return;
+  const v=version;loading=true;
   try{
-    let to=end, from=Math.max(start,cursor+1);
-    const all=[];
-    for(let page=0;page<12 && to>=from;page++){
-      const qs=new URLSearchParams({desde:new Date(from).toISOString(),hasta:new Date(to).toISOString()});
-      const rows=(await request('/api/mediciones?'+qs)).mediciones;
-      if(v!==version)return;
-      all.push(...rows);if(rows.length<4000)break;
-      to=Date.parse(rows.at(-1).fecha_hora)-1;
-      if(page===11)throw Error('Rango muy denso. Reduce la ventana.');
-    }
+    const from=cursor?cursor+1:dayStart;
+    const rows=await readRows(from,end,all=>Date.parse(all.at(-1).fecha_hora)<Date.parse(all[0].fecha_hora)-span);
     if(v!==version)return;
-    const valid=all.filter(r=>Number.isFinite(r.voltaje)&&Number.isFinite(r.corriente));
-    history=history.filter(r=>Date.parse(r.timestamp)>=start).concat(valid.reverse().map(normalize));
-    cursor=end;refreshCharts(history);
-    text('hist-count',history.length+' registros · hasta '+stamp(end));
+    history=history.concat(rows.reverse().map(normalize));
+    if(history.length){
+      const last=Date.parse(history.at(-1).timestamp);
+      history=history.filter(r=>Date.parse(r.timestamp)>=last-span);
+    }
+    cursor=history.length||end===dayEnd?end:0;refreshChart(state.history,history,true);
+    text('hist-count',history.length?history.length+' registros · hasta '+stamp(history.at(-1).timestamp):'Sin registros ese día');
   }catch(e){if(v===version)text('hist-count','Histórico sin actualizar · '+e.message);}
   finally{if(v===version)loading=false;}
+}
+// La gráfica de Inicio sigue en vivo (10 min), sin importar la fecha consultada.
+async function updateOverview(){
+  if(!connected||!remote?.seen)return;
+  const id=session, start=remote.seen-600000;
+  try{
+    const from=liveSeeded?Math.max(start,Date.parse(live.at(-1)?.timestamp||0)+1):start;
+    const rows=await readRows(from,remote.seen);
+    if(id!==session)return;
+    liveSeeded=true;
+    live=live.filter(r=>Date.parse(r.timestamp)>=start).concat(rows.reverse().map(normalize));
+    refreshChart(state.overview,live,false);
+  }catch{}
 }
 async function poll(){
   clearTimeout(timer);
@@ -286,7 +361,7 @@ async function poll(){
     }
     $('notice').hidden=true;
     text('settings-result','Worker conectado. '+(r?'Reporte del ESP32 recibido.':'A la espera del ESP32.'));
-    dashboard();updateHistory();
+    dashboard();updateHistory();updateOverview();
   }catch(e){
     if(id!==session||n!==epoch)return;
     connected=false;dashboard();
@@ -301,27 +376,27 @@ async function send(mode,kind){
     if(kind==='save'&&r.mode==='web'&&edit)throw Error('Pulsa Descartar niveles antes de guardar umbrales.');
     if(kind!=='save'&&mode!=='stop'&&dirty)throw Error('Guarda los umbrales antes de cambiar de modo.');
     if(mode==='auto'&&manual(r)&&edit)throw Error('Envía primero los niveles manuales y espera la confirmación.');
-    if(mode==='auto'&&manual(r)&&r.fan===0&&!confirm('Se guardará 0 % para el ventilador y no arrancará en automático. ¿Continuar?'))return;
     const cfg=kind==='save'?config():r.cfg;
     const b={mode,cfg,base:remote.rev,boot:r.boot,fan:0,light:0};
     if(mode==='web'&&r.mode==='web'){
       b.fan=kind==='levels'?+sliders[0].value:r.fan;
       b.light=kind==='levels'?+sliders[1].value:r.light;
     }
-    busy=true;draw();
+    warn('');busy=true;draw();
     const answer=await request('/api/orden',b);
     if(id!==session)return;
     if(kind==='save')dirty=false;
     edit=false;remote.cmd={...b,rev:answer.rev};remote.rev=answer.rev;remote.elapsed=0;
+    if(kind==='ota')text('ota-info','STOP '+answer.rev+' registrado por el servidor. Comprueba en el LCD si se instala una versión nueva.');
     msg('Orden '+answer.rev+' registrada. Esperando confirmación de la placa.');
     epoch++;clearTimeout(timer);timer=setTimeout(poll,900);
-  }catch(e){if(id===session)msg(e.message);}
+  }catch(e){if(id===session){if(kind==='ota')text('ota-info','No se pudo confirmar la orden. Comprueba el enlace y el estado de la placa.');msg('No se envió.');warn('No se envió: '+e.message);}}
   finally{if(id===session){busy=false;draw();}}
 }
 function closeSession(){
   cerrarUSB();
   session++;epoch++;secret='';remote=null;connected=busy=edit=dirty=waiting=false;lastRev=-1;
-  clearTimeout(timer);$('key').value='';populate(defaults);resetHistory();window.hermes.clear();dashboard();
+  clearTimeout(timer);$('key').value='';populate(defaults);resetHistory();live=[];liveSeeded=false;refreshChart(state.overview,[],false);window.hermes.clear();dashboard();
   $('notice').hidden=false;text('notice','Abre Configuración para iniciar sesión.');
   text('settings-result','Sesión cerrada. Cerrar sesión no detiene el control automático.');
 }
@@ -337,19 +412,28 @@ $('connect').onsubmit=e=>{
 };
 $('logout').onclick=closeSession;
 $('refresh-rate').onchange=poll;
-$('limits').oninput=()=>{dirty=true;msg('Cambios sin guardar');};
+$('limits').oninput=()=>{warn('');dirty=true;msg('Cambios sin guardar');};
 $('reset').onclick=()=>{populate(defaults);dirty=true;msg('Valores iniciales cargados. Pulsa Guardar para aplicarlos.');};
 $('limits').onsubmit=e=>{e.preventDefault();if(fresh())send(fresh().mode,'save');};
 $('discard').onclick=()=>{edit=false;draw();};
 $('apply').onclick=()=>send('web','levels');
-$('stop').onclick=()=>send('stop');
-for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>send(b.dataset.mode);
+if($('ota-stop'))$('ota-stop').onclick=()=>{
+  if(!fresh()||busy||waiting||!secret||remote.rep.fault)return;
+  if(!confirm('¿Parar las salidas y buscar una actualización firmada? El equipo puede reiniciarse. Comprueba que sea seguro detenerlo y mantén su alimentación.'))return;
+  if(!fresh()){text('ota-info','Espera un informe reciente y vuelve a intentarlo.');return;}
+  text('ota-info','Solicitando parada…');
+  send('stop','ota');
+};
+$('stop').onclick=()=>send(remote?.rep&&remote.rep.mode!=='stop'?'stop':next);
+for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>{
+  // Elegir un modo nunca energiza: si hay salidas activas, primero se paran.
+  const running=remote?.rep&&remote.rep.mode!=='stop';
+  if(busy||(running&&remote.rep.mode===b.dataset.mode))return;
+  next=b.dataset.mode;
+  if(running)send('stop');else draw();
+};
 for(const s of sliders)s.oninput=()=>{edit=true;draw();};
-document.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{
-  state.range=b.dataset.range;
-  document.querySelectorAll('[data-range]').forEach(t=>t.classList.toggle('selected',t===b));
-  resetHistory();updateHistory();
-});
+drawCal();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){dashboard();poll();}});
 setInterval(()=>{text('clock',shortStamp(Date.now()));if(!fresh()&&$('actual').textContent!=='Sin enlace')dashboard();},1000);
 dashboard();

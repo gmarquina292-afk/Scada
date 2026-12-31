@@ -1,4 +1,4 @@
-/* HERMES 2.2 | Diagrama SCADA compacto; usa el control y los informes existentes. */
+/* HERMES 2.3 | Diagrama SCADA compacto; usa el control y los informes existentes. */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -137,7 +137,7 @@
   const names = {red:'Red eléctrica', sw:'Interruptor', piloto:'Piloto', toma:'Tomacorriente',
     tc:'TC', pzem:'PZEM-004T', esp:'ESP32', potV:'Potenciómetro · ventilador',
     potF:'Potenciómetro · foco', fan:'Control ventilador', foco:'Control foco'};
-  const modes = {auto:'Automático', pots:'Manual · Potenciómetros', web:'Manual · Panel', stop:'Parado'};
+  const modes = {auto:'Automático', pots:'Manual Placa', web:'Manual · Panel', stop:'Parado'};
   let report = null, current = null, localDraft = false, previousFocus = null;
   // Reordenar sin destruir nodos ni listeners del SCADA original.
   page.classList.add('scada-compact');
@@ -167,8 +167,9 @@
   const title = pop.querySelector('h3');
   const closeButton = pop.querySelector('.scada-close');
   const modeButton = mode => page.querySelector('.modes [data-mode="'+mode+'"]');
-  const actuator = () => current === 'fan' || current === 'foco';
-  const input = () => $(current === 'fan' ? 'fan-level' : 'foco-level');
+  const actuator = () => ['fan','foco','potV','potF'].includes(current);
+  const side = () => current === 'fan' || current === 'potV' ? 'fan' : 'foco';
+  const input = () => $(side() + '-level');
   const fmt = (v,d,u='') => Number.isFinite(v) ? v.toFixed(d)+(u?' '+u:'') : '—';
   const good = () => !!report?.sensor;
 
@@ -220,7 +221,8 @@
     if (!current || pop.hidden) return;
     const r=report;
     if (actuator()) {
-      const k=current==='fan'?'fan':'light', pin=r?.[k+'Pin'], ok=r?.[k+'OK'];
+      const k=side()==='fan'?'fan':'light', atPot=current.startsWith('pot'), placa=r?.mode==='pots',
+        potPct=r?.[k==='fan'?'potFan':'potLight'], pin=r?.[k+'Pin'], ok=r?.[k+'OK'];
       const s=content.querySelector('[data-v="status"]');
       let label='Sin datos', state='warn';
       if(r) {
@@ -237,9 +239,13 @@
       slider.disabled=!editable;
       // Mostrar los ajustes pendientes en modo web sin falsear la señal confirmada.
       const pending=!!r && r.mode==='web' && !originalInput.disabled && Number(originalInput.value)!==r[k];
-      slider.value=(r?.mode==='web'&&editable)?originalInput.value:(Number.isFinite(pin)?pin:0);
-      content.querySelector('[data-v="label"]').textContent=pending?'Consigna a enviar':k==='fan'?'Velocidad de mando':'Nivel de mando';
-      content.querySelector('[data-v="value"]').textContent=r?(pending?originalInput.value+' %':fmt(pin,0,'%')):'—';
+      slider.value=(r?.mode==='web'&&editable)?originalInput.value:(placa?potPct:Number.isFinite(pin)?pin:0);
+      // En Manual Panel la barra vive en el potenciómetro, no en la carga.
+      slider.hidden=r?.mode==='web'&&!atPot;
+      slider.style.display=slider.hidden?'none':'';
+      content.querySelector('.scada-note').textContent=placa?'Ajustado por el operador':'Porcentaje de la señal de mando, no una medición física.';
+      content.querySelector('[data-v="label"]').textContent=placa?'Potenciómetro':pending?'Consigna a enviar':k==='fan'?'Velocidad de mando':'Nivel de mando';
+      content.querySelector('[data-v="value"]').textContent=r?(placa?fmt(potPct,0,'%'):pending?originalInput.value+' %':fmt(pin,0,'%')):'—';
       for (const b of content.querySelectorAll('[data-choice]')) {
         const ob=modeButton(b.dataset.choice);
         b.disabled=!ob || ob.disabled;
@@ -247,7 +253,7 @@
         b.setAttribute('aria-pressed',String(r?.mode===b.dataset.choice));
       }
       const actions=content.querySelector('.scada-actions');
-      actions.hidden=r?.mode!=='web';
+      actions.hidden=r?.mode!=='web'||!atPot;
       actions.style.display=actions.hidden?'none':'flex';
       content.querySelector('[data-action="send"]').disabled=$('apply').disabled||!editable;
       content.querySelector('[data-action="discard"]').disabled=$('apply').disabled;
@@ -327,6 +333,9 @@
   // Mantener las actualizaciones de ondas, informes, potenciómetros y etiquetas.
   window.hermes.diagram = r => {
     original(r); report=r;
+    const auto=diagram.dataset.view==='auto';
+    diagram.classList.toggle('hv-auto',auto);
+    if(auto&&current?.startsWith('pot'))close(false);
     manualTime.hidden=!(r?.mode==='web'||r?.mode==='pots');
     manualTime.textContent=manualTime.hidden?'':('Prueba: '+Math.max(0, Number(r.seconds)||0)+' s restantes'+(r.mode==='pots'&&(!r.readyFan||!r.readyLight)?' · Llevar mandos a cero':''));
 
@@ -351,8 +360,8 @@
     $('w-esp').textContent=r?'En línea':'Sin datos';
     for(const [id,k] of [['potV','potFan'],['potF','potLight']]){
       const needle=$('art-'+id)?.querySelector('.hv-knob-needle');
-      if(needle)needle.setAttribute('transform','rotate('+(-135+2.7*pct(r?.[k]))+')');
-      $('w-'+id).textContent=r?(r.mode==='pots'?fmt(r[k],0,'%'):'Ignorado'):'—';
+      if(needle)needle.setAttribute('transform','rotate('+(-135+2.7*pct(r?.mode==='web'?r[id==='potV'?'fan':'light']:r?.[k]))+')');
+      $('w-'+id).textContent=r?(r.mode==='pots'?fmt(r[k],0,'%'):r.mode==='web'?'Panel '+fmt(r[id==='potV'?'fan':'light'],0,'%'):'Ignorado'):'—';
     }
   }
   paintMimic(null);

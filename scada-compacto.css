@@ -1,4 +1,4 @@
-/* HERMES 2.2 | Solo SCADA. No aplica estilos a las demás páginas. */
+/* HERMES 2.3 | Solo SCADA. No aplica estilos a las demás páginas. */
 #page-scada .scada-legacy-hidden { display: none !important; }
 #page-scada.active.scada-compact {
   display: grid !important;
@@ -90,7 +90,7 @@ main:has(#page-scada.active.scada-compact) > footer { display: none; }
 #page-scada .scada-manual-time { font-size: 11px; color: #ffd17d; }
 #page-scada .scada-manual-time[hidden] { display: none !important; }
 
-/* HERMES 2.2 · Mímico vectorial técnico. Los dibujos están separados de las áreas clicables. */
+/* HERMES 2.3 · Mímico vectorial técnico. Los dibujos están separados de las áreas clicables. */
 #page-scada .scada-diagram-card { background:#f3f7fa; }
 #page-scada .scada-diagram-card .diagram-scroll { background:#f3f7fa; }
 #page-scada .scada-diagram-card #diagram.hermes-mimic-vector { background:#f3f7fa; }
@@ -172,3 +172,17 @@ main:has(#page-scada.active.scada-compact) > footer { display: none; }
 #page-scada .scada-popover .scada-state.warn {background:#fff0cf;color:#965b07;}
 #page-scada .scada-popover .scada-note {color:#677b8e;}
 #page-scada .scada-popover .scada-status {color:#805b1e;}
+
+/* v2.3 */
+#page-scada.active.scada-compact { display:flex!important; flex-direction:column; height:auto; }
+#page-scada .scada-diagram-card { flex:none; height:clamp(420px,62vh,640px); }
+#page-scada .hv-auto :is(#art-potV,#art-potF,#n-potV,#n-potF,.hv-pot-wire) { display:none; }
+#page-scada .scada-bar .stop.power-on { background:#12804a; border-color:#27df88; color:#fff; }
+.inner-box { margin:8px 0; padding:9px 12px; border:1px solid #376785; border-radius:8px; font-size:13px; }
+.warn-box { border-color:#ff9d24; color:#ffc97a; }
+.inner-box[hidden], .alarm[hidden], #cal [hidden] { display:none!important; }
+#cal .range-buttons { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; width:auto; align-items:center; }
+#cal button:disabled { opacity:.35; cursor:not-allowed; }
+#cal-days { display:grid; grid-template-columns:repeat(7,minmax(0,42px)); gap:4px; text-align:center; margin:8px 0; }
+#cal-days button { padding:7px 0; background:#0d2541; color:#eaf5ff; border:1px solid #164b78; border-radius:6px; cursor:pointer; }
+#cal-days button.selected { background:#067fae; }

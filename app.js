@@ -73,31 +73,23 @@ function setMetrics(d) {
   setMetric("m-energy", d.energy, "kWh", 3);
   $("last-update").textContent = d.timestamp ? stamp(d.timestamp) : "—";
 }
-function updateStats(points) {
+function updateStats(points, hist) {
+  const ids = hist ? ["hist-max-v","hist-min-v","hist-avg-v","hist-avg-i"] : ["max-voltage","min-voltage","avg-voltage","avg-current"];
   if (!points.length) {
-    ["max-voltage", "min-voltage", "avg-voltage", "avg-current", "hist-max-v", "hist-min-v", "hist-avg-v", "hist-avg-i"].forEach(id => $(id).textContent = "—");
+    ids.forEach(id => $(id).textContent = "—");
     return;
   }
   const vs = points.map(p => Number(p.voltage)).filter(Number.isFinite);
   const is = points.map(p => Number(p.current)).filter(Number.isFinite);
-  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-  const maxV = Math.max(...vs), minV = Math.min(...vs), avgV = avg(vs), avgI = avg(is);
-  $("max-voltage").textContent = maxV.toFixed(2) + " V";
-  $("min-voltage").textContent = minV.toFixed(2) + " V";
-  $("avg-voltage").textContent = avgV.toFixed(2) + " V";
-  $("avg-current").textContent = avgI == null ? "—" : avgI.toFixed(3) + " A";
-  $("hist-max-v").textContent = maxV.toFixed(2) + " V";
-  $("hist-min-v").textContent = minV.toFixed(2) + " V";
-  $("hist-avg-v").textContent = avgV.toFixed(2) + " V";
-  $("hist-avg-i").textContent = avgI == null ? "—" : avgI.toFixed(3) + " A";
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  [Math.max(...vs).toFixed(2)+" V", Math.min(...vs).toFixed(2)+" V", avg(vs).toFixed(2)+" V", is.length ? avg(is).toFixed(3)+" A" : "—"]
+    .forEach((t,i) => $(ids[i]).textContent = t);
 }
-function refreshCharts(points) {
+function refreshChart(ch, points, hist) {
   const ordered = [...points].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
-  [state.overview, state.history].forEach(ch => {
-    if (ch) { ch.data.labels = labelsFor(ordered); ch.data.datasets = datasets(ordered); ch.update("none"); }
-  });
-  updateStats(ordered);
-  renderMeasurements(ordered.slice(-10).reverse());
+  if (ch) { ch.data.labels = labelsFor(ordered); ch.data.datasets = datasets(ordered); ch.update("none"); }
+  updateStats(ordered, hist);
+  if (hist) renderMeasurements(ordered.slice(-10).reverse());
 }
 function renderMeasurements(points) {
   const body = $("measurements-body");

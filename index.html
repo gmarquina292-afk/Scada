@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#061426">
   <title>HERMES | Monitoreo eléctrico</title>
-  <link rel="stylesheet" href="styles.css?v=21">
+  <link rel="stylesheet" href="styles.css?v=23">
   <script src="chart.umd.js"></script>
-  <link rel="stylesheet" href="scada-compacto.css?v=2">
+  <link rel="stylesheet" href="scada-compacto.css?v=23">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.2</small></div>
+      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.3</small></div>
       <nav id="main-nav">
         <button class="nav-item active" data-page="inicio"><span>⌂</span>Inicio</button>
         <button class="nav-item" data-page="historico"><span>▥</span>Histórico</button>
@@ -69,9 +69,13 @@
       <section class="page" id="page-historico">
         <div class="panel">
           <div class="panel-title"><div><span class="panel-icon">▥</span><div><h2>Histórico de mediciones</h2><p><span id="hist-count">Sin lecturas</span> · hora local</p></div></div>
-            <div class="range-buttons">
-              <button data-range="5m">5 min</button><button class="selected" data-range="10m">10 min</button><button data-range="30m">30 min</button><button data-range="1h">1 hora</button><button data-range="24h">24 horas</button>
             </div>
+          <div id="cal">
+            <div class="range-buttons" id="cal-years"><b>Año</b><button data-year="2026">2026</button><button data-year="2027">2027</button></div>
+            <div class="range-buttons" id="cal-months" hidden></div>
+            <div id="cal-days" hidden></div>
+            <div class="range-buttons" id="cal-ranges" hidden><button data-range="5m">5 min</button><button data-range="10m">10 min</button><button data-range="30m">30 min</button><button data-range="1h">1 hora</button><button data-range="24h">24 horas</button></div>
+            <p class="helper" id="cal-msg">Selecciona un año.</p>
           </div>
           <div class="chart-wrap large"><canvas id="history-chart"></canvas></div>
           <div class="chart-legend"><span><i class="legend-dot cyan-bg"></i>Voltaje (V), eje izquierdo</span><span><i class="legend-dot orange-bg"></i>Corriente (A), eje derecho</span></div>
@@ -108,10 +112,11 @@
           <button class="stop" id="stop" disabled>■ Parar salidas</button>
         </div>
         <div class="commands">
-          <div class="range-buttons modes"><button data-mode="auto">Automático</button><button data-mode="pots">Manual · Potenciómetros</button><button data-mode="web">Manual · Panel</button></div>
+          <div class="range-buttons modes"><button data-mode="auto">Automático</button><button data-mode="pots">Manual Placa</button><button data-mode="web">Manual · Panel</button></div>
           <span id="ack" role="status">Sin órdenes</span>
         </div>
         <p id="mode-banner" class="mode-banner panel">Conecta tu equipo para empezar.</p>
+        <div id="alarms" class="panel alarm" role="alert" hidden></div>
         <div class="device-grid">
           <article class="panel device" id="dev-foco">
             <div class="device-head"><svg class="ico" viewBox="0 0 48 48" aria-hidden="true"><circle class="glow" cx="24" cy="19" r="17"/><path d="M17 30c-4-3-6-6-6-11a13 13 0 0 1 26 0c0 5-2 8-6 11v5H17zM18 40h12M21 44h6"/></svg><div><h2>Foco</h2><p>Incandescente · 120 V CA</p></div><b id="foco-pct">—</b></div>
@@ -129,9 +134,11 @@
 
         <div class="commands" id="web-box" hidden><strong id="draft"></strong><button id="discard" class="secondary-button">Descartar niveles</button><button id="apply" class="primary-button">Enviar niveles</button></div>
         <form class="panel regulation" id="limits">
-          <div class="panel-title"><div><div><h2>Umbrales y niveles automáticos</h2><p>Los cambios se envían al pulsar Guardar. La placa conserva los ajustes.</p></div></div><button type="button" id="reset" class="text-button">Cargar valores iniciales</button></div>
+          <div class="panel-title"><div><div><h2>Umbrales</h2><p>Los cambios se envían al pulsar Guardar. La placa conserva los ajustes.</p></div></div><button type="button" id="reset" class="text-button">Cargar valores iniciales</button></div>
+          <p id="placa-info" class="inner-box" hidden></p>
+          <div id="limits-alert" class="inner-box warn-box" role="alert" hidden></div>
           <div class="params">
-            <div><strong>Ventilador</strong><label>Enciende ≤ (V)<input id="low" type="number" min="80" max="150" step="0.1" required value="108"></label><label>Apaga ≥ (V)<input id="returnFan" type="number" min="80" max="150" step="0.1" required value="110"></label><label>Velocidad (%)<input id="fan" type="number" min="0" max="100" required value="60"></label></div>
+            <div><strong>Ventilador</strong><label>Enciende ≤ (V)<input id="low" type="number" min="80" max="150" step="0.1" required value="108"></label><label>Apaga ≥ (V)<input id="returnFan" type="number" min="80" max="150" step="0.1" required value="110"></label><label>Velocidad (%)<input id="fan" type="number" min="0" max="100" required value="65"></label></div>
             <div><strong>Foco</strong><label>Enciende > (V)<input id="high" type="number" min="80" max="150" step="0.1" required value="127"></label><label>Apaga ≤ (V)<input id="returnLight" type="number" min="80" max="150" step="0.1" required value="110"></label><label>Nivel (%)<input id="light" type="number" min="0" max="100" required value="50"></label></div>
           </div>
           <div class="commands"><span id="params-msg" role="status">0 % desactiva la salida correspondiente.</span><button class="primary-button" id="save" type="submit">Guardar en ESP32</button></div>
@@ -155,6 +162,10 @@
           <select id="refresh-rate"><option value="2800">2,8 segundos</option><option value="5000" selected>5 segundos</option><option value="8000">8 segundos</option></select>
           <div class="settings-actions"><button id="save-settings" class="primary-button">Conectar y verificar</button><button type="button" class="secondary-button" id="logout">Cerrar sesión</button></div>
           <p id="settings-result" class="helper" role="status">El ESP32 envía cada 2,8 segundos cuando dispone de enlace.</p>
+        <h3>Mantenimiento del ESP32</h3>
+          <p class="helper">Con el firmware OTA, cada orden STOP aceptada permite buscar e instalar una versión firmada más reciente durante 15 minutos en reposo. También funciona si ya está parado.</p>
+          <button class="secondary-button" type="button" id="ota-stop" disabled>Parar y buscar OTA</button>
+          <p class="helper" id="ota-info" role="status">Confirma la versión instalada en la pantalla LCD al reiniciar.</p>
         </form>
         <article class="panel bind-card" aria-labelledby="pair-title">
           <div class="bind-head"><span class="bind-tag">02 · DISPOSITIVO</span><span class="pill warning" id="bind-state">SIN SESIÓN</span></div>
@@ -182,15 +193,15 @@
         </div>
       </section>
       <section class="page" id="page-acerca">
-        <div class="panel about-panel"><div class="about-mark">ϟ</div><h2>HERMES</h2><p class="about-sub">Sistema de monitoreo eléctrico inteligente</p><div class="about-grid"><div><span>Microcontrolador</span><b>ESP32</b></div><div><span>Medidor</span><b>PZEM-004T</b></div><div><span>Intervalo de lectura</span><b>2.8 segundos</b></div><div><span>Versión de interfaz</span><b>2.2.0</b></div></div><p class="helper">Proyecto de supervisión eléctrica. Los datos reales dependen de la instrumentación, la API y la conexión del dispositivo.</p></div>
+        <div class="panel about-panel"><div class="about-mark">ϟ</div><h2>HERMES</h2><p class="about-sub">Sistema de monitoreo eléctrico inteligente</p><div class="about-grid"><div><span>Microcontrolador</span><b>ESP32</b></div><div><span>Medidor</span><b>PZEM-004T</b></div><div><span>Intervalo de lectura</span><b>2.8 segundos</b></div><div><span>Versión de interfaz</span><b>2.3.0</b></div></div><p class="helper">Proyecto de supervisión eléctrica. Los datos reales dependen de la instrumentación, la API y la conexión del dispositivo.</p></div>
       </section>
 
       <footer>HERMES · Monitoreo eléctrico · <span id="footer-mode">Sin sesión</span></footer>
     </main>
   </div>
-  <script src="hermes.js?v=2"></script>
-  <script src="app.js?v=2"></script>
-  <script src="control.js?v=22usbfix1"></script>
-  <script src="scada-compacto.js?v=3"></script>
+  <script src="hermes.js?v=23"></script>
+  <script src="app.js?v=23"></script>
+  <script src="control.js?v=23ota1"></script>
+  <script src="scada-compacto.js?v=23"></script>
 </body>
 </html>
