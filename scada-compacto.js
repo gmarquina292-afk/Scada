@@ -1,4 +1,4 @@
-/* HERMES 2.3 | Diagrama SCADA compacto; usa el control y los informes existentes. */
+/* HERMES 2.4 | Diagrama SCADA compacto; usa el control y los informes existentes. */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -337,7 +337,7 @@
     diagram.classList.toggle('hv-auto',auto);
     if(auto&&current?.startsWith('pot'))close(false);
     manualTime.hidden=!(r?.mode==='web'||r?.mode==='pots');
-    manualTime.textContent=manualTime.hidden?'':('Prueba: '+Math.max(0, Number(r.seconds)||0)+' s restantes'+(r.mode==='pots'&&(!r.readyFan||!r.readyLight)?' · Llevar mandos a cero':''));
+    manualTime.textContent=manualTime.hidden?'':((r.fw>=4?'Continuo':'Prueba: '+Math.max(0, Number(r.seconds)||0)+' s restantes')+(r.mode==='pots'&&(!r.readyFan||!r.readyLight)?' · Llevar mandos a cero':''));
 
     paintMimic(r);
     render();

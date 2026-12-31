@@ -1,4 +1,4 @@
-# HERMES · SCADA 2.3 con control OTA
+# HERMES · SCADA 2.4 con control OTA
 
 Panel web para supervisar un ESP32 con PZEM-004T, consultar el histórico y controlar el ventilador y el foco. La numeración del panel es independiente de la versión del firmware.
 
@@ -18,3 +18,7 @@ Coloca los 12 archivos juntos en la raíz publicada del sitio. Conserva los nomb
 Los servicios de medición, históricos y distribución de firmware se administran por separado. La página requiere el servicio HERMES existente. Mantén fuera del repositorio las claves, los archivos privados de Arduino, los binarios, el publicador y el Worker generado. El código web no contiene la clave de operador.
 
 La licencia de Chart.js se encuentra en Chart-LICENSE.txt.
+
+## Firmware v4
+
+El SCADA presenta la versión instalada, la señal WiFi y el motivo de parada según el último informe de la placa. Al perder la conexión se desconoce el estado actual. El motivo queda en la memoria de la placa hasta otra parada o un reinicio. En Manual Placa los mandos locales siguen funcionando sin red tras seleccionar el modo. En Manual Panel se vigila la comunicación entre el ESP32 y la API. Antes de abandonar la sesión, pulsa Parar salidas y espera la confirmación. Los porcentajes son órdenes de salida.

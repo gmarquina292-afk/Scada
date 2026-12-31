@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#061426">
   <title>HERMES | Monitoreo eléctrico</title>
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="stylesheet" href="styles.css?v=24">
   <script src="chart.umd.js"></script>
-  <link rel="stylesheet" href="scada-compacto.css?v=23">
+  <link rel="stylesheet" href="scada-compacto.css?v=24">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.3</small></div>
+      <div class="brand"><span class="brand-mark">ϟ</span><span>HERMES</span><small>v2.4</small></div>
       <nav id="main-nav">
         <button class="nav-item active" data-page="inicio"><span>⌂</span>Inicio</button>
         <button class="nav-item" data-page="historico"><span>▥</span>Histórico</button>
@@ -115,6 +115,7 @@
           <div class="range-buttons modes"><button data-mode="auto">Automático</button><button data-mode="pots">Manual Placa</button><button data-mode="web">Manual · Panel</button></div>
           <span id="ack" role="status">Sin órdenes</span>
         </div>
+        <div class="v4-info" role="status"><strong id="fw-summary">ESP32</strong><span id="v4-state">Esperando informe.</span></div>
         <p id="mode-banner" class="mode-banner panel">Conecta tu equipo para empezar.</p>
         <div id="alarms" class="panel alarm" role="alert" hidden></div>
         <div class="device-grid">
@@ -163,6 +164,7 @@
           <div class="settings-actions"><button id="save-settings" class="primary-button">Conectar y verificar</button><button type="button" class="secondary-button" id="logout">Cerrar sesión</button></div>
           <p id="settings-result" class="helper" role="status">El ESP32 envía cada 2,8 segundos cuando dispone de enlace.</p>
         <h3>Mantenimiento del ESP32</h3>
+          <p class="helper" id="fw-live">Esperando un reporte reciente del equipo.</p>
           <p class="helper">Con el firmware OTA, cada orden STOP aceptada permite buscar e instalar una versión firmada más reciente durante 15 minutos en reposo. También funciona si ya está parado.</p>
           <button class="secondary-button" type="button" id="ota-stop" disabled>Parar y buscar OTA</button>
           <p class="helper" id="ota-info" role="status">Confirma la versión instalada en la pantalla LCD al reiniciar.</p>
@@ -199,9 +201,9 @@
       <footer>HERMES · Monitoreo eléctrico · <span id="footer-mode">Sin sesión</span></footer>
     </main>
   </div>
-  <script src="hermes.js?v=23"></script>
-  <script src="app.js?v=23"></script>
-  <script src="control.js?v=23ota1"></script>
-  <script src="scada-compacto.js?v=23"></script>
+  <script src="hermes.js?v=24"></script>
+  <script src="app.js?v=24"></script>
+  <script src="control.js?v=24"></script>
+  <script src="scada-compacto.js?v=24"></script>
 </body>
 </html>

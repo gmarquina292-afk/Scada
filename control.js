@@ -200,9 +200,31 @@ async function request(path,data){
   if(!r.ok||result.error)throw Error(result.error||'HTTP '+r.status);
   return result;
 }
+const reasons={
+ boot:'Arranque o reinicio del equipo',order:'Orden de parada del operador o cambio de modo',
+ serial:'Bloqueo STOP por puerto serie',link:'Manual Panel perdió el enlace con el servidor durante 12 s',
+ pzem:'Lectura inválida del PZEM',range:'Tensión fuera de 80–260 V',stale:'Lectura del PZEM vencida',
+ fault:'Bloqueo local o fallo al guardar',reject:'Orden rechazada por la placa'
+};
+function summary(r){
+ if(!r)return ['Sin informe reciente','Estado de las salidas sin confirmar.'];
+ if(!Number.isInteger(r.fw))return ['Versión sin informar','Se necesita el reporte v4 para conocer el motivo de parada.'];
+ const fw='ESP32 v'+r.fw+(Number.isInteger(r.rssi)?' · WiFi '+r.rssi+' dBm':'');
+ if(r.mode==='stop')return [fw,'Parada · '+(Object.hasOwn(reasons,r.stopReason)?reasons[r.stopReason]:'Causa sin identificar')];
+ const notes=[];
+ if(r.mode==='web')notes.push('Cerrar la página no apaga las salidas. Parada tras 12 s sin enlace ESP32–servidor.');
+ if(r.mode==='pots')notes.push('Control local continuo. Sin Internet, lleva ambos mandos a cero para apagar las salidas.');
+ if(r.mode==='auto')notes.push('Control automático por umbrales.');
+ if(r.light>0&&!r.zc)notes.push('Foco bloqueado por falta de cruce por cero.');
+ if(r.fan>0&&!r.fanOK)notes.push('Ventilador no disponible.');
+ if(r.light>0&&!r.lightOK)notes.push('Salida de foco no disponible.');
+ return [fw,notes.join(' ')];
+}
 function draw(){
   const r=fresh(), c=remote?.cmd, same=!!(r&&c&&c.boot===r.boot);
   waiting=!!(same && r.rev<c.rev && (c.mode==='stop'||remote.elapsed+Date.now()-received<15000));
+  const [fw,detail]=summary(r);
+  text('fw-live',fw);text('fw-summary',fw);text('v4-state',detail);
   const locked=!r||!r.sensor||r.fault||waiting||busy;
   const view=r&&r.mode!=='stop'?r.mode:next;
   const running=!!remote?.rep&&remote.rep.mode!=='stop';
@@ -214,7 +236,7 @@ function draw(){
     r.event===-1?'Subtensión':r.event===1?'Sobretensión':'Dentro de banda');
   $('scada-event').className='pill '+(r?.sensor&&!r.fault&&!r.event?'online':'warning');
   text('ack',busy?'Enviando…':!r?'Sin confirmación':waiting?'Orden '+c.rev+' pendiente':
-    same&&r.rev<c.rev?'Orden vencida':same&&r.rev===c.rev&&c.mode!==r.mode?'Modo anterior finalizado o rechazado':
+    same&&r.rev<c.rev?'Orden vencida':same&&r.rev===c.rev&&r.fw>=4&&r.mode==='stop'?'En reposo · revisión '+r.rev:same&&r.rev===c.rev&&c.mode!==r.mode?'Modo anterior finalizado o rechazado':
     'ESP32 · revisión '+r.rev+' confirmada');
   document.querySelectorAll('[data-mode]').forEach(b=>{
     b.disabled=locked; b.classList.toggle('selected',view===b.dataset.mode);
@@ -239,7 +261,7 @@ function draw(){
     r.mode==='stop'?'Selecciona un modo. Para probar los umbrales sin carga, deja deshabilitadas las salidas físicas.':
     r.mode==='auto'?'Potenciómetros ignorados. Ante una caída se solicita '+r.cfg.fan+' % y ante una subida '+r.cfg.light+' %.':
     (r.mode==='pots'?'Lleva cada mando a cero y después gíralo.':'Ajusta los deslizadores y pulsa Enviar niveles.')+
-    ' Prueba restante ≈ '+r.seconds+' s.');
+    (r.fw>=4?' Control continuo.':' Prueba restante ≈ '+r.seconds+' s.'));
   for(const [id,k,i] of [['fan','fan',0],['foco','light',1]]){
     const s=sliders[i],p=r?.[k],pin=r?.[k+'Pin'],pot=i?r?.potLight:r?.potFan,ready=i?r?.readyLight:r?.readyFan;
     s.disabled=locked||r?.mode!=='web';
@@ -263,7 +285,7 @@ function dashboard(){
   text('api-status',connected?'Conectada':'Sin enlace');
   text('connection-pill',!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!r?'ESP32 AUSENTE':r.sensor?'● EN LÍNEA':'FALLO PZEM');
   $('connection-pill').className='pill '+(d?'online':'warning');
-  text('footer-mode',connected?'HERMES 2.3 · Cloudflare D1':'Sin enlace');
+  text('footer-mode',connected?'HERMES 2.4 · Cloudflare D1':'Sin enlace');
   draw();estadoUSB();
 }
 const MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -398,7 +420,7 @@ function closeSession(){
   session++;epoch++;secret='';remote=null;connected=busy=edit=dirty=waiting=false;lastRev=-1;
   clearTimeout(timer);$('key').value='';populate(defaults);resetHistory();live=[];liveSeeded=false;refreshChart(state.overview,[],false);window.hermes.clear();dashboard();
   $('notice').hidden=false;text('notice','Abre Configuración para iniciar sesión.');
-  text('settings-result','Sesión cerrada. Cerrar sesión no detiene el control automático.');
+  text('settings-result','Sesión cerrada. Cerrar sesión no detiene las salidas.');
 }
 $('connect').onsubmit=e=>{
   e.preventDefault();
@@ -424,7 +446,14 @@ if($('ota-stop'))$('ota-stop').onclick=()=>{
   text('ota-info','Solicitando parada…');
   send('stop','ota');
 };
-$('stop').onclick=()=>send(remote?.rep&&remote.rep.mode!=='stop'?'stop':next);
+$('stop').onclick=()=>{
+ if(remote?.rep&&remote.rep.mode!=='stop')return send('stop');
+ if(!fresh()||busy||waiting)return;
+ const target=next;
+ if(target==='web'&&!confirm('Manual Panel puede seguir activo tras cerrar la página. Pulsa Parar salidas al terminar. ¿Continuar?'))return;
+ if(target==='pots'&&!confirm('En v4 los mandos físicos siguen activos aunque se pierda Internet. Lleva ambos a cero para apagar las salidas. ¿Continuar?'))return;
+ send(target);
+};
 for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>{
   // Elegir un modo nunca energiza: si hay salidas activas, primero se paran.
   const running=remote?.rep&&remote.rep.mode!=='stop';
