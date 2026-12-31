@@ -189,3 +189,10 @@ main:has(#page-scada.active.scada-compact) > footer { display: none; }
 
 #page-scada .v4-info{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:9px 14px;background:#0c243c;border:1px solid #225174;border-radius:10px;color:#d9eaf5;font:13px/1.4 system-ui,sans-serif}
 .v4-info strong,#fw-live{color:#6edbeb}
+
+#diag-z{padding:14px 16px;margin:10px 0;background:#0b2137;color:#dbeaf6;border:1px solid #225174;border-radius:12px}
+#diag-z h3,#z-msg{margin:0;font-size:15px}
+#diag-z small{color:#a2bdd2;font-size:12px}
+#diag-z .z-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:12px 0;font-size:13px;color:#aac7dd}
+#diag-z strong{display:block;color:#6edbeb;font-size:18px;font-variant-numeric:tabular-nums}
+#diag-z #z-msg{margin-bottom:6px;color:#ffd383}

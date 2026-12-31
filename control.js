@@ -20,7 +20,7 @@ function alarms(r){
   const pico=v!==null&&v>r.cfg.high/10, caida=v!==null&&v<=r.cfg.low/10;
   $('alarms').hidden=!(pico||caida);
   if($('alarms').hidden){$('alarms').innerHTML='';return;}
-  const html=`<strong>¡${pico?'Pico':'Caída'} de voltaje detectad${pico?'o':'a'}!</strong><p>Medido: ${v.toFixed(1)} V · Umbral ${pico?'máximo':'mínimo'}: ${((pico?r.cfg.high:r.cfg.low)/10).toFixed(1)} V</p><div class="inner-box">Es necesario ajustar ${pico?'el foco al '+r.cfg.light:'la velocidad al '+r.cfg.fan} %</div>`;
+  const html=`<strong>Voltaje ${pico?'por encima del máximo':'en el límite inferior o por debajo'} configurado</strong><p>Medido ${v.toFixed(1)} V · Umbral ${((pico?r.cfg.high:r.cfg.low)/10).toFixed(1)} V</p><div class="inner-box">Ajuste automático de ${pico?'foco':'ventilador'} · ${Number(pico?r.cfg.light:r.cfg.fan)} %</div>`;
   if($('alarms').innerHTML!==html)$('alarms').innerHTML=html;
 }
 const interval=()=>Number($('refresh-rate').value);
@@ -210,6 +210,7 @@ function summary(r){
  if(!r)return ['Sin informe reciente','Estado de las salidas sin confirmar.'];
  if(!Number.isInteger(r.fw))return ['Versión sin informar','Se necesita el reporte v4 para conocer el motivo de parada.'];
  const fw='ESP32 v'+r.fw+(Number.isInteger(r.rssi)?' · WiFi '+r.rssi+' dBm':'');
+ if(r.bench)return [fw,'Banco · '+r.bench+' · '+Number(r.bn)+' flancos. Salidas bloqueadas.'];
  if(r.mode==='stop')return [fw,'Parada · '+(Object.hasOwn(reasons,r.stopReason)?reasons[r.stopReason]:'Causa sin identificar')];
  const notes=[];
  if(r.mode==='web')notes.push('Cerrar la página no apaga las salidas. Parada tras 12 s sin enlace ESP32–servidor.');
@@ -220,19 +221,43 @@ function summary(r){
  if(r.light>0&&!r.lightOK)notes.push('Salida de foco no disponible.');
  return [fw,notes.join(' ')];
 }
+function renderZ(r){
+  if(r?.bench){
+    text('z-pin','· Banco D23 → D27');
+    const us=Number(r.bus)||0;
+    const vals=[us?(1000000/us).toFixed(1):'—',us?(us/1000).toFixed(3)+' ms':'—',Number(r.bbad),'—','0 %','0 %'];
+    vals.forEach((x,i)=>text('z-'+i,String(x)));
+    text('z-msg','Prueba al arrancar · '+r.bench+' · '+Number(r.bn)+' flancos en 3 s (si hubo prueba). Salidas bloqueadas. No comprueba la red.');
+    return;
+  }
+  const n=Number.isFinite, rate=r?.zcRate, ok=n(rate)&&rate>=0;
+  const values=[ok?rate:'—',n(r?.zcUs)?(r.zcUs/1000).toFixed(2)+' ms':'—',ok&&n(r.zcBad)?r.zcBad:'—',
+    r?.sensor&&n(r.frecuencia)?r.frecuencia.toFixed(1)+' Hz':'—',
+    n(r?.light)?r.light+' %':'—',n(r?.lightPin)?r.lightPin+' %':'—'];
+  values.forEach((v,i)=>text('z-'+i,String(v)));
+  text('z-pin',n(r?.zcPin)?'· GPIO '+r.zcPin:'');
+  const status=!r?'Sin informe reciente.':!r.lightOK?'Dimmer deshabilitado o no disponible.':
+    !n(rate)?'Falta telemetría V5. '+(r.zc?'Sincronizado.':'Sin sincronización.'):
+    rate<0?'Midiendo pulsos…':r.zc?'Sincronización válida en la última muestra.':
+    rate===0?'Sin pulsos registrados en la última ventana. Revisar la referencia de CA y el detector.':
+    rate>=57&&rate<=63&&r.sensor&&Math.abs(r.frecuencia-60)<1?'Cerca de un pulso por ciclo. Se esperan dos.':
+    'Hay pulsos, pero falta sincronización. Se requieren ocho intervalos válidos consecutivos y señal reciente.';
+  text('z-msg',status);
+}
 function draw(){
   const r=fresh(), c=remote?.cmd, same=!!(r&&c&&c.boot===r.boot);
   waiting=!!(same && r.rev<c.rev && (c.mode==='stop'||remote.elapsed+Date.now()-received<15000));
+  renderZ(r);
   const [fw,detail]=summary(r);
   text('fw-live',fw);text('fw-summary',fw);text('v4-state',detail);
   const locked=!r||!r.sensor||r.fault||waiting||busy;
   const view=r&&r.mode!=='stop'?r.mode:next;
   const running=!!remote?.rep&&remote.rep.mode!=='stop';
   $('diagram').dataset.view=view;
-  text('actual',!r?'Sin enlace':r.mode==='stop'?'Salidas apagadas · '+modes[next]:modes[r.mode]);
+  text('actual',r?.bench?'Banco · STOP':!r?'Sin enlace':r.mode==='stop'?'Salidas apagadas · '+modes[next]:modes[r.mode]);
   text('clock',shortStamp(Date.now()));
   text('scada-v',r?.sensor?r.voltaje.toFixed(2)+' V':'—');
-  text('scada-event',!r?'Sin informe':r.fault?'Bloqueo local':!r.sensor?'Error de PZEM':r.mode==='stop'?'En reposo':
+  text('scada-event',!r?'Sin informe':r.fault?'Bloqueo local':r.bench?'Solo banco':!r.sensor?'Error de PZEM':r.mode==='stop'?'En reposo':
     r.event===-1?'Subtensión':r.event===1?'Sobretensión':'Dentro de banda');
   $('scada-event').className='pill '+(r?.sensor&&!r.fault&&!r.event?'online':'warning');
   text('ack',busy?'Enviando…':!r?'Sin confirmación':waiting?'Orden '+c.rev+' pendiente':
@@ -242,7 +267,7 @@ function draw(){
     b.disabled=locked; b.classList.toggle('selected',view===b.dataset.mode);
     b.setAttribute('aria-pressed',String(view===b.dataset.mode));
   });
-  text('stop',running?'■ Parar salidas':'▶ Encender salidas');
+  text('stop',r?.bench?'Salidas bloqueadas':running?'■ Parar salidas':'▶ Encender salidas');
   $('stop').classList.toggle('power-on',!running);
   if($('ota-stop'))$('ota-stop').disabled=!secret||busy||waiting||!fresh()||!!remote?.rep?.fault;
   $('stop').disabled=running?!secret||busy:locked;
@@ -257,7 +282,7 @@ function draw(){
   $('web-box').hidden=r?.mode!=='web';
   text('mode-banner',!secret?'Abre Configuración e inicia sesión con tu clave de operador.':
     !r?'Sin reporte reciente. Revisa el WiFi y el vínculo de la placa en Configuración.':
-    r.fault?'Bloqueo local. Revisa la placa antes de reiniciar.':!r.sensor?'PZEM sin lectura válida. Salidas en cero. Selecciona el modo tras recuperar la lectura.':
+    r.fault?'Bloqueo local. Revisa la placa antes de reiniciar.':r.bench?'Prueba de banco. PZEM y actuadores fuera de servicio.':!r.sensor?'PZEM sin lectura válida. Salidas en cero. Selecciona el modo tras recuperar la lectura.':
     r.mode==='stop'?'Selecciona un modo. Para probar los umbrales sin carga, deja deshabilitadas las salidas físicas.':
     r.mode==='auto'?'Potenciómetros ignorados. Ante una caída se solicita '+r.cfg.fan+' % y ante una subida '+r.cfg.light+' %.':
     (r.mode==='pots'?'Lleva cada mando a cero y después gíralo.':'Ajusta los deslizadores y pulsa Enviar niveles.')+
@@ -280,12 +305,12 @@ function draw(){
 function dashboard(){
   const r=fresh(),d=r?.sensor?normalize({...r,fecha_hora:remote.seen}):null;
   setMetrics(d);window.hermes.update(d,'real');
-  text('esp-status',!r?'Sin datos recientes':r.sensor?'Con datos':'Error de PZEM');
+  text('esp-status',!r?'Sin datos recientes':r.bench?'Banco':r.sensor?'Con datos':'Error de PZEM');
   $('esp-status').className=d?'green':'state-demo';
   text('api-status',connected?'Conectada':'Sin enlace');
-  text('connection-pill',!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!r?'ESP32 AUSENTE':r.sensor?'● EN LÍNEA':'FALLO PZEM');
+  text('connection-pill',!secret?'SIN SESIÓN':!connected?'SIN CONEXIÓN':!r?'ESP32 AUSENTE':r.bench?'BANCO':r.sensor?'● EN LÍNEA':'FALLO PZEM');
   $('connection-pill').className='pill '+(d?'online':'warning');
-  text('footer-mode',connected?'HERMES 2.4 · Cloudflare D1':'Sin enlace');
+  text('footer-mode',connected?'HERMES 2.6 · Cloudflare D1':'Sin enlace');
   draw();estadoUSB();
 }
 const MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
